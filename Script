@@ -228,12 +228,12 @@ local st=new("UIStroke",{Color=AC,Thickness=0},b)
 slots[i]={b=b,st=st,star=star,nm=nm}
 end
 
+-- barra de baixo: so < > FAV (sem caixinha de numero)
 local bot=new("Frame",{Size=UDim2.new(1,0,0,34),Position=UDim2.new(0,0,0,S+46),BackgroundTransparency=1},box)
-new("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,6),HorizontalAlignment=Enum.HorizontalAlignment.Center},bot)
-local pageBox=rd(new("TextBox",{Size=UDim2.new(0,52,0,34),BackgroundColor3=BG,Text="1",TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=14,ClearTextOnFocus=true},bot))
-local prevB=btn(bot,"<",38)
-local nextB=btn(bot,">",38)
-local favB=btn(bot,"FAV",50)
+new("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),HorizontalAlignment=Enum.HorizontalAlignment.Center},bot)
+local prevB=btn(bot,"<",50)
+local nextB=btn(bot,">",50)
+local favB=btn(bot,"FAV",60)
 favB.TextSize=12
 favB.TextColor3=GOLD
 
@@ -294,7 +294,6 @@ s.star.TextColor3=fset[it.id] and GOLD or GRAY
 want[i]=url(it.id)
 end
 end
-pageBox.Text=tostring(page)
 if getgenv and not fmode and q=="" and not idItem then getgenv().EH_PAGE=page end
 mark()
 task.spawn(function()
@@ -336,7 +335,7 @@ end
 end)
 end
 
--- CARREGADOR: urgente (sem pausa) quando voce esta perto do fim, calmo quando esta longe. Nunca morre.
+-- CARREGADOR: urgente quando voce esta perto do fim, calmo quando esta longe. Nunca morre.
 local function urgent() return #list()<(page+1)*8 end
 
 task.spawn(function()
@@ -458,12 +457,6 @@ waiting=false
 if alive and page<math.ceil(#list()/8) then page=page+1 go() end
 end)
 end
-end)
-
-pageBox.FocusLost:Connect(function()
-local n=tonumber(pageBox.Text)
-if n and n>=1 then page=math.floor(n) end
-go()
 end)
 
 favB.MouseButton1Click:Connect(function()
