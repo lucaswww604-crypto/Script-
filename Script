@@ -1,190 +1,27 @@
 local function main()
-local P=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
-local HS=game:GetService("HttpService")
+local RS=game:GetService("RunService")
+local TS=game:GetService("TweenService")
 local SG=game:GetService("StarterGui")
-local CP=game:GetService("ContentProvider")
-local lp=P.LocalPlayer
-if getgenv and getgenv().EH_CLOSE then pcall(getgenv().EH_CLOSE) end
-local req=(syn and syn.request) or request or http_request
-local alive,conns,hc=true,{},{}
-local all,seen,cur,done={},{},nil,false
-local favs,fset,fmode={},{},false
-local page,q,idItem,track,playing,tok=1,"",nil,nil,nil,0
-if getgenv and tonumber(getgenv().EH_PAGE) then page=math.max(1,math.floor(getgenv().EH_PAGE)) end
-local savedPage,lastTxt,startT=1,"",0
-local res=(getgenv and getgenv().EH_RES) or {}
-if getgenv then getgenv().EH_RES=res end
-local FILE="EmoteHub_favs.json"
-local TARGET,AHEAD=1000,6
-local SIZES={30,28,10}
-local sizeIdx=1
-local hold,holdTok,opened,netBusy=false,0,true,false
-local kw={items={},seen={},cur=nil,done=true,tok=0}
-local warm={}
-local waiting=false
+local lp=game:GetService("Players").LocalPlayer
+if getgenv and getgenv().HUBM_CLOSE then pcall(getgenv().HUBM_CLOSE) end
 
-pcall(function()
-local d=HS:JSONDecode(readfile(FILE))
-for _,f in ipairs(d) do
-if f.id and not fset[f.id] then favs[#favs+1]={id=f.id,name=f.name} fset[f.id]=true end
-end
-end)
-local function saveFavs() pcall(function() writefile(FILE,HS:JSONEncode(favs)) end) end
+local LINKS={
+anim="https://pastebin.com/raw/KbMeYmE7",
+emote="https://raw.githubusercontent.com/lucaswww604-crypto/Script-/refs/heads/main/Script",
+}
 
-local lastN=0
-local function note(x,force)
-if not force and os.clock()-lastN<1.2 then return end
-lastN=os.clock()
-pcall(function() SG:SetCore("SendNotification",{Title="Emote Hub",Text=x,Duration=3}) end)
-end
-
-local function get(url)
-local out,err,fin=nil,"erro",false
-task.spawn(function()
-if req then
-local ok,r=pcall(req,{Url=url,Method="GET"})
-if ok and type(r)=="table" then
-if r.Body and r.StatusCode==200 then out=r.Body fin=true return end
-err="HTTP "..tostring(r.StatusCode)
-if r.StatusCode==429 or r.StatusCode==400 then fin=true return end
-end
-end
-local ok,b=pcall(function() return game:HttpGet(url) end)
-if ok and b then out=b else err=tostring(b):sub(1,30) end
-fin=true
-end)
-local t=os.clock()
-while not fin and os.clock()-t<15 do task.wait(0.05) end
-if not fin then err="tempo esgotado" end
-return out,err
-end
-
-local function fetch(c,lim,word)
-local lastE="erro"
-for _,h in ipairs({"catalog.roproxy.com","catalog.roblox.com"}) do
-local u="https://"..h.."/v1/search/items/details?Category=12&Subcategory=39&Limit="..lim
-if word and word~="" then u=u.."&Keyword="..HS:UrlEncode(word) end
-if c then u=u.."&Cursor="..HS:UrlEncode(c) end
-local b,e=get(u)
-if b then
-local ok,d=pcall(function() return HS:JSONDecode(b) end)
-if ok and type(d)=="table" and type(d.data)=="table" then return d.data,d.nextPageCursor end
-lastE="resposta invalida"
-else lastE=e end
-end
-return nil,lastE
-end
-
-local function netFetch(c,lim,word)
-while netBusy and alive do task.wait(0.05) end
-netBusy=true
-local d,n=fetch(c,lim,word)
-netBusy=false
-return d,n
-end
-
-local function addTo(list,s,d)
-for _,it in ipairs(d) do
-if it.id and not s[it.id] then s[it.id]=true list[#list+1]={id=it.id,name=tostring(it.name)} end
-end
-end
-
-local function hum() return lp.Character and lp.Character:FindFirstChildOfClass("Humanoid") end
-
-local function resolve(id)
-if res[id] then return res[id] end
-local r,fin=nil,false
-task.spawn(function()
-local ok,o=pcall(function() return game:GetObjects("rbxassetid://"..id) end)
-if ok and o and o[1] then
-local a=o[1]:IsA("Animation") and o[1] or o[1]:FindFirstChildWhichIsA("Animation",true)
-if a and a.AnimationId~="" then r=a.AnimationId end
-end
-fin=true
-end)
-local t=os.clock()
-while not fin and os.clock()-t<6 do task.wait(0.05) end
-if r then res[id]=r end
-return r or ("rbxassetid://"..id)
-end
-
-local mark
-local function stop()
-tok=tok+1
-if track then local t=track track=nil pcall(function() t:Stop(0.2) end) end
-playing=nil
-if mark then mark() end
-end
-
-local function setHold()
-hold=true
-holdTok=holdTok+1
-local my=holdTok
-task.delay(1,function() if my==holdTok then hold=false end end)
-end
-
-local function play(it)
-stop()
-setHold()
-local my=tok
-task.spawn(function()
-local h=hum()
-if not h then return end
-if h.RigType~=Enum.HumanoidRigType.R15 then note("So funciona em R15") return end
-local id=resolve(it.id)
-if my~=tok or not alive then return end
-h=hum()
-if not h then return end
-local an=h:FindFirstChildOfClass("Animator")
-if not an then an=Instance.new("Animator") an.Parent=h end
-local a=Instance.new("Animation")
-a.AnimationId=id
-local tr
-if not pcall(function() tr=an:LoadAnimation(a) end) or not tr then note("Erro ao carregar") return end
-local t=os.clock()
-while tr.Length==0 and os.clock()-t<4 do task.wait(0.05) end
-if my~=tok then pcall(function() tr:Destroy() end) return end
-if tr.Length==0 then note("ID nao e emote valido") return end
-tr.Priority=Enum.AnimationPriority.Action4
-tr.Looped=true
-tr:Play(0.2)
-track,playing=tr,it.id
-startT=os.clock()
-if mark then mark() end
-end)
-end
-
--- para o emote ao andar, pular, levantar, subir, nadar ou cair
-local function late() return os.clock()-startT>0.4 end
-local function hook(ch)
-for _,c in ipairs(hc) do pcall(function() c:Disconnect() end) end
-hc={}
-local h=ch:WaitForChild("Humanoid",10)
-if not h then return end
-hc[#hc+1]=h.Running:Connect(function(s) if track and s>0.5 and late() then stop() end end)
-hc[#hc+1]=h.Jumping:Connect(function() if track and late() then stop() end end)
-hc[#hc+1]=h:GetPropertyChangedSignal("MoveDirection"):Connect(function()
-if track and late() and h.MoveDirection.Magnitude>0.05 then stop() end
-end)
-hc[#hc+1]=h.StateChanged:Connect(function(_,n)
-if track and late() and (n==Enum.HumanoidStateType.Freefall or n==Enum.HumanoidStateType.Climbing or n==Enum.HumanoidStateType.Swimming or n==Enum.HumanoidStateType.Seated or n==Enum.HumanoidStateType.Jumping) then stop() end
-end)
-end
-conns[#conns+1]=lp.CharacterAdded:Connect(function(ch) stop() task.spawn(hook,ch) end)
-if lp.Character then task.spawn(hook,lp.Character) end
-
--- UI
+local conns={}
 local root=(gethui and gethui()) or game:GetService("CoreGui")
-pcall(function() root.EmoteHub:Destroy() end)
+pcall(function() root.HubMenu:Destroy() end)
 local gui=Instance.new("ScreenGui")
-gui.Name="EmoteHub" gui.ResetOnSpawn=false gui.DisplayOrder=999 gui.IgnoreGuiInset=true
+gui.Name="HubMenu" gui.ResetOnSpawn=false gui.DisplayOrder=998 gui.IgnoreGuiInset=true
 if not pcall(function() gui.Parent=root end) then gui.Parent=lp:WaitForChild("PlayerGui") end
 
 local C=Color3.fromRGB
-local BG,IT,AC=C(18,20,28),C(40,44,58),C(70,150,255)
-local TX,DM=C(240,240,250),C(150,155,175)
-local GOLD,GRAY=C(255,215,0),C(190,190,205)
+local BG1,BG2=C(46,22,36),C(14,10,17)
+local OR,PK=C(255,140,50),C(255,70,140)
+local TX,DM,WH=C(245,238,242),C(170,150,160),Color3.new(1,1,1)
 
 local function new(c,p,par)
 local o=Instance.new(c)
@@ -193,317 +30,142 @@ for k,v in pairs(p) do o[k]=v end
 o.Parent=par
 return o
 end
-local function rd(o,r) new("UICorner",{CornerRadius=r or UDim.new(0,8)},o) return o end
-local function btn(par,t,w,bg)
-return rd(new("TextButton",{Size=UDim2.new(0,w,0,34),BackgroundColor3=bg or BG,Text=t,TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=13},par))
+local function rd(o,r) new("UICorner",{CornerRadius=UDim.new(0,r)},o) return o end
+local function tw(o,t,p) TS:Create(o,TweenInfo.new(t,Enum.EasingStyle.Quad),p):Play() end
+local function seq()
+return ColorSequence.new({ColorSequenceKeypoint.new(0,OR),ColorSequenceKeypoint.new(0.5,PK),ColorSequenceKeypoint.new(1,OR)})
 end
 
-local S,W=240,330
-local H=S+84
+local W,H=340,210
 local gs=gui.AbsoluteSize
 if gs.X<100 then gs=Vector2.new(800,400) end
-local fit=math.clamp(math.min((gs.Y-20)/H,(gs.X-20)/W),0.4,1)
+local fit=math.clamp(math.min((gs.Y-20)/H,(gs.X-20)/W),0.5,1)
 
-local box=new("Frame",{Size=UDim2.new(0,W,0,H),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,0),BackgroundTransparency=1},gui)
-new("UIScale",{Scale=fit},box)
+local box=rd(new("Frame",{Size=UDim2.new(0,W,0,H),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,0),BackgroundColor3=WH,Active=true},gui),14)
+new("UIGradient",{Color=ColorSequence.new(BG1,BG2),Rotation=90},box)
+local sc=new("UIScale",{Scale=fit},box)
+local stroke=new("UIStroke",{Color=WH,Thickness=2},box)
+local sg=new("UIGradient",{Color=seq(),Rotation=0},stroke)
 
-local search=rd(new("TextBox",{Size=UDim2.new(1,-42,0,34),BackgroundColor3=BG,Text="",PlaceholderText="Buscar / ID (carregando...)",PlaceholderColor3=DM,TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=14,ClearTextOnFocus=false},box))
-local closeB=btn(box,"X",34,C(200,60,70))
-closeB.Position=UDim2.new(1,-34,0,0)
+local header=new("Frame",{Size=UDim2.new(1,0,0,44),BackgroundTransparency=1},box)
+local title=new("TextLabel",{Size=UDim2.new(1,-60,0,24),Position=UDim2.new(0,16,0,5),BackgroundTransparency=1,Text="ANIM + EMOTE HUB",TextColor3=WH,Font=Enum.Font.GothamBlack,TextSize=17,TextXAlignment=Enum.TextXAlignment.Left},header)
+local tg=new("UIGradient",{Color=seq(),Rotation=0},title)
+new("TextLabel",{Size=UDim2.new(1,-60,0,12),Position=UDim2.new(0,16,0,28),BackgroundTransparency=1,Text="Pick one and it opens on screen",TextColor3=DM,Font=Enum.Font.Gotham,TextSize=10,TextXAlignment=Enum.TextXAlignment.Left},header)
+local closeB=rd(new("TextButton",{Size=UDim2.new(0,28,0,28),Position=UDim2.new(1,-38,0,8),BackgroundColor3=C(200,60,70),Text="X",TextColor3=WH,Font=Enum.Font.GothamBold,TextSize=14,AutoButtonColor=false},header),8)
+local line=rd(new("Frame",{Size=UDim2.new(1,-28,0,2),Position=UDim2.new(0,14,0,44),BackgroundColor3=WH},box),1)
+local lg=new("UIGradient",{Color=seq(),Rotation=0},line)
 
-local wheel=rd(new("Frame",{Size=UDim2.new(0,S,0,S),Position=UDim2.new(0.5,-S/2,0,40),BackgroundColor3=BG,BackgroundTransparency=0.25},box),UDim.new(0.5,0))
-new("UIStroke",{Color=AC,Thickness=2,Transparency=0.3},wheel)
-local cs=S*0.36
-local center=rd(new("TextButton",{Size=UDim2.new(0,cs,0,cs),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,0),BackgroundColor3=C(14,15,20),Text="Selecione um emote",TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=12,TextWrapped=true},wheel),UDim.new(0.5,0))
+local status=new("TextLabel",{Size=UDim2.new(1,-60,0,16),Position=UDim2.new(0,16,1,-24),BackgroundTransparency=1,Text="Choose an option",TextColor3=DM,Font=Enum.Font.GothamBold,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},box)
 
-local slots,view={},{}
-for i=1,8 do
-local a=math.rad((i-1)*45-90)
-local b=rd(new("ImageButton",{Size=UDim2.new(0,S*0.26,0,S*0.26),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,math.cos(a)*S*0.355,0.5,math.sin(a)*S*0.355),BackgroundColor3=IT,Image="",ScaleType=Enum.ScaleType.Fit,ClipsDescendants=true},wheel),UDim.new(0.5,0))
-rd(new("TextLabel",{Size=UDim2.new(0,16,0,16),BackgroundColor3=BG,Text=tostring(i),TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=10,ZIndex=3},b),UDim.new(0.5,0))
-local nm=new("TextLabel",{Size=UDim2.new(1,0,0,16),Position=UDim2.new(0,0,1,-17),BackgroundColor3=BG,BackgroundTransparency=0.35,Text="",TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=8,TextTruncate=Enum.TextTruncate.AtEnd,ZIndex=2},b)
-local star=rd(new("TextButton",{Size=UDim2.new(0,24,0,24),Position=UDim2.new(1,-28,0,2),BackgroundColor3=BG,BackgroundTransparency=0.25,Text="*",TextColor3=GRAY,Font=Enum.Font.GothamBlack,TextSize=26,AutoButtonColor=false,ZIndex=6},b),UDim.new(0.5,0))
-new("UIPadding",{PaddingTop=UDim.new(0,6)},star)
-local st=new("UIStroke",{Color=AC,Thickness=0},b)
-slots[i]={b=b,st=st,star=star,nm=nm}
+local fab,showMenu
+local busy=false
+
+local function setStatus(t,bad)
+status.Text=t
+status.TextColor3=bad and C(255,120,130) or DM
 end
 
--- barra de baixo: so < > FAV (sem caixinha de numero)
-local bot=new("Frame",{Size=UDim2.new(1,0,0,34),Position=UDim2.new(0,0,0,S+46),BackgroundTransparency=1},box)
-new("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),HorizontalAlignment=Enum.HorizontalAlignment.Center},bot)
-local prevB=btn(bot,"<",50)
-local nextB=btn(bot,">",50)
-local favB=btn(bot,"FAV",60)
-favB.TextSize=12
-favB.TextColor3=GOLD
-
-local fabBg=rd(new("Frame",{Size=UDim2.new(0,54,0,54),Position=UDim2.new(0,14,0.4,0),BackgroundColor3=C(14,15,22)},gui),UDim.new(0.5,0))
-new("UIStroke",{Color=C(150,100,255),Thickness=3},fabBg)
-local fab=new("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text="EMOTE",TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBlack,TextSize=11},fabBg)
-
-local function list()
-if fmode then return favs end
-if idItem then return {idItem} end
-if q=="" then return all end
-local o,s,l={},{},q:lower()
-for _,it in ipairs(all) do
-if it.name:lower():find(l,1,true) then o[#o+1]=it s[it.id]=true end
-end
-for _,it in ipairs(kw.items) do
-if not s[it.id] then o[#o+1]=it end
-end
-return o
-end
-
-local function finishedList()
-return fmode or idItem~=nil or (q=="" and done) or (q~="" and kw.done)
-end
-
-mark=function()
-for i=1,8 do
-local it=view[i]
-slots[i].st.Thickness=(it and playing==it.id) and 3 or 0
-end
-favB.BackgroundColor3=fmode and AC or BG
-end
-
-local function setStatus(t) search.PlaceholderText=t end
-local function countText()
-return "Buscar / ID ("..#all.." emotes, "..math.ceil(#all/8).." paginas)"
-end
-local function url(id) return "rbxthumb://type=Asset&id="..id.."&w=150&h=150" end
-
--- render: nomes na hora, imagens entram uma por vez
-local rtok=0
-local function render()
-rtok=rtok+1
-local my=rtok
-local l=list()
-local mp=math.max(1,math.ceil(#l/8))
-if page>mp and finishedList() then page=mp end
-if page<1 then page=1 end
-local want={}
-for i=1,8 do
-local it=l[(page-1)*8+i]
-view[i]=it
-local s=slots[i]
-s.b.Visible=it~=nil
-if it then
-if s.nm.Text~=it.name then s.nm.Text=it.name end
-s.star.TextColor3=fset[it.id] and GOLD or GRAY
-want[i]=url(it.id)
-end
-end
-if getgenv and not fmode and q=="" and not idItem then getgenv().EH_PAGE=page end
-mark()
+local function load(name,url,nameLbl)
+if busy then return end
+busy=true
+local old=nameLbl.Text
+nameLbl.Text="Loading..."
+setStatus("Loading "..name.."...")
 task.spawn(function()
-for i=1,8 do
-if my~=rtok or not alive then return end
-local u=want[i]
-if u and slots[i].b.Image~=u then
-slots[i].b.Image=u
-if not warm[u] then task.wait() end
-end
-end
-end)
-end
-
--- prepara as imagens das proximas 2 paginas
-local ptok=0
-local function prewarm()
-ptok=ptok+1
-local my=ptok
-task.spawn(function()
-task.wait(1.2)
-for k=1,2 do
-if my~=ptok or not alive or not opened or hold then return end
-local l=list()
-local urls={}
-for i=1,8 do
-local it=l[(page+k-1)*8+i]
-if it then
-local u=url(it.id)
-if not warm[u] then urls[#urls+1]=u end
-end
-end
-if #urls>0 then
-pcall(function() CP:PreloadAsync(urls) end)
-for _,u in ipairs(urls) do warm[u]=true end
-task.wait(0.5)
-end
-end
-end)
-end
-
--- CARREGADOR: urgente quando voce esta perto do fim, calmo quando esta longe. Nunca morre.
-local function urgent() return #list()<(page+1)*8 end
-
-task.spawn(function()
-local fails=0
-while alive do
-local ok=pcall(function()
-if not opened or fmode or idItem then task.wait(0.3) return end
-local urg=urgent()
-if hold and not urg then task.wait(0.2) return end
-local want=(page+AHEAD)*8
-local isKw=q~=""
-local need
-if isKw then need=(not kw.done) and #kw.items<240 and #list()<want
-else need=(not done) and #all<TARGET and #all<want end
-if not need then task.wait(0.25) return end
-local my=kw.tok
-local c=isKw and kw.cur or cur
-local d,n=netFetch(c,SIZES[sizeIdx],isKw and q or nil)
-if d then
-fails=0
-if isKw then
-if my==kw.tok then
-local before=#list()
-addTo(kw.items,kw.seen,d)
-kw.cur=n
-if not n or #d==0 then kw.done=true end
-if before<page*8 then render() end
-end
+local ok,err=true,nil
+if not loadstring then
+ok,err=false,"executor has no loadstring"
 else
-local before=#all
-addTo(all,seen,d)
-cur=n
-if not n or #d==0 then done=true end
-if q=="" and not fmode and not idItem then
-setStatus(countText())
-if before<page*8 then render() end
+ok,err=pcall(function()
+local src=game:HttpGet(url)
+local f,e=loadstring(src)
+if not f then error(e or "invalid script",0) end
+f()
+end)
 end
-end
-task.wait(urg and 0.05 or (#all<240 and 0.2 or 0.6))
+nameLbl.Text=old
+busy=false
+if ok then
+setStatus(name.." opened")
+showMenu(false)
 else
-fails=fails+1
-if tostring(n):find("400") and sizeIdx<#SIZES then sizeIdx=sizeIdx+1 end
-setStatus("Tentando de novo... ("..tostring(n)..")")
-if fails>=6 then
-note("Falha ao carregar: "..tostring(n),true)
-fails=0
-task.wait(10)
-else
-task.wait(tostring(n):find("429") and 3 or 1.2*fails)
-end
+setStatus("Error: "..tostring(err):sub(1,60),true)
+pcall(function() SG:SetCore("SendNotification",{Title="Hub",Text="Error in "..name..": "..tostring(err):sub(1,100),Duration=6}) end)
 end
 end)
-if not ok then task.wait(1) end
-end
-end)
-
-local function go()
-render()
-if opened then prewarm() end
 end
 
-local function setOpen(v)
+local function card(x,icon,text,desc,c1,c2,fn)
+local b=rd(new("TextButton",{Size=UDim2.new(0.5,-20,0,112),Position=UDim2.new(x,x==0 and 14 or 6,0,58),BackgroundColor3=c1,Text="",AutoButtonColor=false,ClipsDescendants=true},box),12)
+new("UIGradient",{Color=ColorSequence.new(c1,c2),Rotation=60},b)
+new("UIStroke",{Color=WH,Thickness=1,Transparency=0.6},b)
+rd(new("TextLabel",{Size=UDim2.new(0,40,0,40),Position=UDim2.new(0.5,-20,0,12),BackgroundColor3=WH,BackgroundTransparency=0.8,Text=icon,TextColor3=WH,Font=Enum.Font.GothamBlack,TextSize=18,ZIndex=2},b),20)
+local nm=new("TextLabel",{Size=UDim2.new(1,0,0,22),Position=UDim2.new(0,0,0,58),BackgroundTransparency=1,Text=text,TextColor3=WH,Font=Enum.Font.GothamBlack,TextSize=15,ZIndex=2},b)
+new("TextLabel",{Size=UDim2.new(1,-8,0,14),Position=UDim2.new(0,4,0,82),BackgroundTransparency=1,Text=desc,TextColor3=WH,TextTransparency=0.2,Font=Enum.Font.Gotham,TextSize=10,ZIndex=2},b)
+local s=new("UIScale",{Scale=1},b)
+b.MouseButton1Down:Connect(function() tw(s,0.08,{Scale=0.94}) end)
+b.MouseButton1Up:Connect(function() tw(s,0.15,{Scale=1}) end)
+b.MouseLeave:Connect(function() tw(s,0.15,{Scale=1}) end)
+b.MouseButton1Click:Connect(function() fn(nm) end)
+return b
+end
+
+card(0,">>","ANIMATION","Animation packs",C(255,140,50),C(255,200,70),function(l) load("Animation",LINKS.anim,l) end)
+card(0.5,"**","EMOTE","Emotes for you",C(255,70,140),C(190,70,230),function(l) load("Emote",LINKS.emote,l) end)
+
+local hidden=rd(new("TextButton",{Size=UDim2.new(0,26,0,22),Position=UDim2.new(1,-34,1,-28),BackgroundColor3=WH,BackgroundTransparency=0.9,Text="...",TextColor3=WH,TextTransparency=0.55,Font=Enum.Font.GothamBold,TextSize=13,AutoButtonColor=false},box),8)
+
+local overlay=rd(new("Frame",{Size=UDim2.new(1,0,1,0),BackgroundColor3=C(8,8,14),BackgroundTransparency=0.15,Visible=false,Active=true,ZIndex=20},box),14)
+local dlg=rd(new("Frame",{Size=UDim2.new(1,-60,0,128),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,0),BackgroundColor3=C(30,22,30),ZIndex=21},overlay),12)
+new("UIStroke",{Color=C(255,190,60),Thickness=2},dlg)
+new("TextLabel",{Size=UDim2.new(1,-16,0,22),Position=UDim2.new(0,8,0,8),BackgroundTransparency=1,Text="WARNING",TextColor3=C(255,190,60),Font=Enum.Font.GothamBlack,TextSize=15,ZIndex=22},dlg)
+new("TextLabel",{Size=UDim2.new(1,-24,0,40),Position=UDim2.new(0,12,0,32),BackgroundTransparency=1,Text="Do you want to close the menu?",TextColor3=TX,Font=Enum.Font.GothamBold,TextSize=13,TextWrapped=true,ZIndex=22},dlg)
+local yesB=rd(new("TextButton",{Size=UDim2.new(0.5,-18,0,32),Position=UDim2.new(0,12,1,-42),BackgroundColor3=C(46,190,110),Text="YES",TextColor3=WH,Font=Enum.Font.GothamBlack,TextSize=14,AutoButtonColor=true,ZIndex=22},dlg),8)
+local noB=rd(new("TextButton",{Size=UDim2.new(0.5,-18,0,32),Position=UDim2.new(0.5,6,1,-42),BackgroundColor3=C(200,60,70),Text="NO",TextColor3=WH,Font=Enum.Font.GothamBlack,TextSize=14,AutoButtonColor=true,ZIndex=22},dlg),8)
+
+hidden.MouseButton1Click:Connect(function() overlay.Visible=true end)
+noB.MouseButton1Click:Connect(function() overlay.Visible=false end)
+
+local fabBg=rd(new("Frame",{Size=UDim2.new(0,48,0,48),Position=UDim2.new(1,-66,0.42,0),BackgroundColor3=WH},gui),12)
+new("UIGradient",{Color=ColorSequence.new(OR,PK),Rotation=45},fabBg)
+new("UIStroke",{Color=WH,Thickness=2,Transparency=0.35},fabBg)
+local glow=rd(new("Frame",{Size=UDim2.new(1,0,1,0),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,0),BackgroundTransparency=1},fabBg),12)
+local glowS=new("UIStroke",{Color=PK,Thickness=2,Transparency=0.2},glow)
+local pulse=TweenInfo.new(1.5,Enum.EasingStyle.Quad,Enum.EasingDirection.Out,-1)
+TS:Create(glow,pulse,{Size=UDim2.new(1.5,0,1.5,0)}):Play()
+TS:Create(glowS,pulse,{Transparency=1}):Play()
+fab=new("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text="HUB",TextColor3=WH,Font=Enum.Font.GothamBlack,TextSize=15,AutoButtonColor=false,ZIndex=5},fabBg)
+
+local opened=true
+local tok=0
+showMenu=function(v)
 opened=v
-box.Visible=v
-if v then go() else ptok=ptok+1 end
-end
-
-local function pick(it)
-center.Text=it.name
-play(it)
-setOpen(false)
-end
-
-local function toggleFav(it)
-local id=it.id
-if fset[id] then
-fset[id]=nil
-for i,f in ipairs(favs) do if f.id==id then table.remove(favs,i) break end end
-note("Removido dos salvos")
+tok=tok+1
+local my=tok
+if v then
+overlay.Visible=false
+box.Visible=true
+sc.Scale=fit*0.85
+tw(sc,0.2,{Scale=fit})
 else
-fset[id]=true
-favs[#favs+1]={id=id,name=it.name}
-note("Emote salvo")
+tw(sc,0.12,{Scale=fit*0.85})
+task.delay(0.13,function() if my==tok then box.Visible=false end end)
 end
-saveFavs()
-for i=1,8 do
-local v=view[i]
-if v then slots[i].star.TextColor3=fset[v.id] and GOLD or GRAY end
-end
-if fmode then go() end
 end
 
-for i=1,8 do
-slots[i].b.MouseButton1Click:Connect(function()
-if view[i] then pick(view[i]) end
-end)
-slots[i].star.MouseButton1Click:Connect(function()
-if view[i] then toggleFav(view[i]) end
-end)
-end
-center.MouseButton1Click:Connect(stop)
-prevB.MouseButton1Click:Connect(function() if page>1 then page=page-1 go() end end)
+closeB.MouseButton1Click:Connect(function() showMenu(false) end)
 
--- ">" no fim da lista: espera o proximo bloco chegar e avanca sozinho
-nextB.MouseButton1Click:Connect(function()
-if page<math.ceil(#list()/8) then
-page=page+1
-go()
-elseif finishedList() then
-note("Ultima pagina")
-elseif not waiting then
-waiting=true
-note("Carregando proxima pagina...")
-local n0=#list()
-task.spawn(function()
-local t=os.clock()
-while alive and #list()<=n0 and not finishedList() and os.clock()-t<12 do task.wait(0.1) end
-waiting=false
-if alive and page<math.ceil(#list()/8) then page=page+1 go() end
-end)
+local function destroy()
+for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+pcall(function() gui:Destroy() end)
 end
-end)
+yesB.MouseButton1Click:Connect(destroy)
 
-favB.MouseButton1Click:Connect(function()
-if not fmode and #favs==0 then note("Sem salvos. Toque na estrela de um emote") return end
-if fmode then
-fmode=false
-page=savedPage
-else
-savedPage=page
-fmode=true
-page=1
-end
-go()
-end)
-
-local stok=0
-local function apply(t)
-t=t:match("^%s*(.-)%s*$") or ""
-if t==lastTxt then return end
-lastTxt=t
-fmode=false page=1 idItem=nil q=""
-kw.tok=kw.tok+1
-kw.items,kw.seen,kw.cur,kw.done={},{},nil,true
-if t:match("^%d+$") and #t>=5 then
-idItem={id=tonumber(t),name="ID "..t}
-elseif t~="" then
-q=t
-kw.done=false
-end
-go()
-end
-search:GetPropertyChangedSignal("Text"):Connect(function()
-stok=stok+1
-local my=stok
-task.delay(0.5,function() if my==stok and alive then apply(search.Text) end end)
-end)
-search.FocusLost:Connect(function(e)
-if not e then return end
-stok=stok+1
-apply(search.Text)
-if idItem then pick(idItem) end
-end)
-
+local function drag(h,t,tap)
 local di,s0,sp,mv
-fab.InputBegan:Connect(function(i)
+h.InputBegan:Connect(function(i)
 if (i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1) and not di then
-di,s0,sp,mv=i,i.Position,fabBg.Position,false
+di,s0,sp,mv=i,i.Position,t.Position,false
 end
 end)
 conns[#conns+1]=UIS.InputChanged:Connect(function(i)
@@ -511,31 +173,30 @@ if not di then return end
 if i~=di and not (di.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement) then return end
 local d=i.Position-s0
 if not mv and d.Magnitude>10 then mv=true end
-if mv then fabBg.Position=UDim2.new(sp.X.Scale,sp.X.Offset+d.X,sp.Y.Scale,sp.Y.Offset+d.Y) end
+if mv then t.Position=UDim2.new(sp.X.Scale,sp.X.Offset+d.X,sp.Y.Scale,sp.Y.Offset+d.Y) end
 end)
 conns[#conns+1]=UIS.InputEnded:Connect(function(i)
 if i~=di then return end
 di=nil
-if not mv then setOpen(not opened) end
+if not mv and tap then tap() end
 end)
-closeB.MouseButton1Click:Connect(function() setOpen(false) end)
-
-if getgenv then
-getgenv().EH_CLOSE=function()
-alive=false
-kw.tok=kw.tok+1
-ptok=ptok+1
-stop()
-for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-for _,c in ipairs(hc) do pcall(function() c:Disconnect() end) end
-pcall(function() gui:Destroy() end)
 end
-end
+drag(header,box)
+drag(fab,fabBg,function() showMenu(not opened) end)
 
-go()
+local t0=os.clock()
+conns[#conns+1]=RS.RenderStepped:Connect(function()
+local t=os.clock()-t0
+sg.Rotation=(t*70)%360
+local o=Vector2.new(math.sin(t*1.4)*0.5,0)
+tg.Offset=o
+lg.Offset=o
+end)
+
+if getgenv then getgenv().HUBM_CLOSE=destroy end
 end
 
 local ok,err=pcall(main)
 if not ok then
-pcall(function() game:GetService("StarterGui"):SetCore("SendNotification",{Title="Erro",Text=tostring(err):sub(1,150),Duration=15}) end)
+pcall(function() game:GetService("StarterGui"):SetCore("SendNotification",{Title="Hub Error",Text=tostring(err):sub(1,150),Duration=15}) end)
 end
